@@ -410,7 +410,20 @@ def _evil_logic(req: V1RequestBase, driver: WebDriver, method: str) -> Challenge
     # If interceptor is enabled, wait for API calls and log captured responses
     if interceptor is not None:
         logging.info("Waiting for Ahrefs API calls to complete...")
-        time.sleep(5)  # Give extra time for API calls to complete
+
+        # Try scrolling and interacting with the page to trigger API calls
+        try:
+            logging.info("Scrolling page to trigger lazy-loaded content...")
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(2)
+            driver.execute_script("window.scrollTo(0, 0);")
+            time.sleep(1)
+        except Exception as e:
+            logging.warning(f"Could not scroll page: {e}")
+
+        # Wait longer for API calls - increase from 5 to 15 seconds
+        logging.info("Waiting 15 seconds for API calls...")
+        time.sleep(15)
 
         captured_files = interceptor.get_captured_responses()
         if captured_files:
@@ -419,6 +432,11 @@ def _evil_logic(req: V1RequestBase, driver: WebDriver, method: str) -> Challenge
                 logging.info(f"  - {file_path}")
         else:
             logging.warning("No API responses were captured. The API call may not have occurred yet.")
+            logging.warning("This could mean:")
+            logging.warning("  1. The page requires manual interaction (captcha, button click)")
+            logging.warning("  2. The API is called via a different URL pattern")
+            logging.warning("  3. The page structure has changed")
+            logging.warning("  4. Set LOG_LEVEL=DEBUG to see all network requests")
 
         interceptor.disable()
 

@@ -37,24 +37,35 @@ class NetworkInterceptor:
         # Storage for request-response mapping
         self.requests = {}
 
+        # Log all network requests to file for debugging
+        self.debug_log_file = os.path.join(output_dir, f"network_debug_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log")
+        self.all_requests = []
+
     def enable(self):
         """
         Enable network interception by registering CDP event listeners
         """
         try:
             # Enable network tracking
+            log.info("Executing CDP command: Network.enable")
             self.driver.execute_cdp_cmd('Network.enable', {})
+            log.info("CDP Network.enable successful")
 
             # Add CDP event listeners
+            log.info("Adding CDP listeners...")
             self.driver.add_cdp_listener('Network.requestWillBeSent', self._on_request_sent)
             self.driver.add_cdp_listener('Network.responseReceived', self._on_response_received)
             self.driver.add_cdp_listener('Network.loadingFinished', self._on_loading_finished)
+            log.info("CDP listeners added successfully")
 
             log.info(f"Network interceptor enabled for URLs: {self.target_urls}")
+            log.info("NOTE: Set LOG_LEVEL=DEBUG to see all network requests")
             return True
 
         except Exception as e:
             log.error(f"Failed to enable network interceptor: {e}")
+            import traceback
+            log.error(traceback.format_exc())
             return False
 
     def _matches_target_url(self, url: str) -> bool:
@@ -82,8 +93,19 @@ class NetworkInterceptor:
             request = params.get('request', {})
             url = request.get('url', '')
 
+            # Log ALL requests to debug file
+            self.all_requests.append({
+                'timestamp': datetime.now().isoformat(),
+                'url': url,
+                'method': request.get('method'),
+                'request_id': request_id
+            })
+
+            # Debug: Log ALL requests to see what's being called
+            log.debug(f"[CDP] Request detected: {url[:100]}")
+
             if self._matches_target_url(url):
-                log.info(f"Intercepted request: {url}")
+                log.info(f"✓ MATCHED TARGET - Intercepted request: {url}")
                 self.requests[request_id] = {
                     'url': url,
                     'method': request.get('method'),
@@ -232,6 +254,30 @@ class NetworkInterceptor:
         Disable network interception
         """
         try:
+            # Save debug log with all network requests
+            if self.all_requests:
+                with open(self.debug_log_file, 'w', encoding='utf-8') as f:
+                    f.write("=" * 80 + "\n")
+                    f.write("ALL NETWORK REQUESTS DEBUG LOG\n")
+                    f.write("=" * 80 + "\n\n")
+                    f.write(f"Total requests captured: {len(self.all_requests)}\n")
+                    f.write(f"Target URL patterns: {self.target_urls}\n")
+                    f.write("\n" + "=" * 80 + "\n\n")
+
+                    for req in self.all_requests:
+                        f.write(f"[{req['timestamp']}] {req['method']} {req['url']}\n")
+
+                log.info(f"Network debug log saved to: {self.debug_log_file}")
+                log.info(f"Total network requests logged: {len(self.all_requests)}")
+
+                # Check if any requests matched the target URLs
+                matched = [r for r in self.all_requests if any(target in r['url'] for target in self.target_urls)]
+                if matched:
+                    log.info(f"Found {len(matched)} matching request(s) in network log")
+                else:
+                    log.warning(f"No requests matched target URLs: {self.target_urls}")
+                    log.warning("Check the debug log file to see all network requests")
+
             self.driver.execute_cdp_cmd('Network.disable', {})
             log.info("Network interceptor disabled")
         except Exception as e:
